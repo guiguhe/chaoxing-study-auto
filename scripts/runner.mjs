@@ -160,10 +160,12 @@ async function evalCard(expr) { return await cdp.evalFrame('knowledge/cards', ex
 async function handleModule(ai, type, label) {
   // 通过 cards 帧主世界的 iframe.contentWindow 直接操作第 ai 个附件窗口（同源）
   const win = `document.querySelectorAll('.ans-attach-ct')[${ai}].querySelector('iframe').contentWindow`;
+  // 静音：把该附件窗口里的 video/audio 和 videojs player 静音（只影响这个附件窗口）
+  try { await evalCard(`(() => { try { const w=${win}; w.document.querySelectorAll('video,audio').forEach(m=>{ try{ m.muted = true; }catch(e){} }); if (w.videojs && w.videojs.getPlayers) { const ps=w.videojs.getPlayers(); for (const k in ps) { try { ps[k].muted(true); } catch(e){} } } return 1; } catch(e){ return 0; } })()`); } catch { }
   if (type === 'video') {
     let info = null;
     try {
-      info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
+      info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); try{p.muted(true);}catch(e){} p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
     } catch (e) { log('     video err ' + e.message); }
     log('     video start: ' + JSON.stringify(info));
     const t0 = Date.now();
@@ -173,7 +175,7 @@ async function handleModule(ai, type, label) {
       iter++;
       let st;
       try {
-        st = JSON.parse(await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; return JSON.stringify({t:p.currentTime(), d:p.duration(), paused:p.paused(), rate:p.playbackRate(), ended:p.ended()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`));
+        st = JSON.parse(await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; try{p.muted(true);}catch(e){} return JSON.stringify({t:p.currentTime(), d:p.duration(), paused:p.paused(), rate:p.playbackRate(), ended:p.ended()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`));
       } catch (e) { log('     poll err ' + e.message); break; }
       if (st.err) { log('     video error ' + JSON.stringify(st)); break; }
       const el = Math.round((Date.now() - t0) / 1000);
@@ -184,7 +186,7 @@ async function handleModule(ai, type, label) {
       if (el > 60) log(`     playing ${Math.round(st.t)}/${Math.round(dur || 0)} rate=${st.rate} paused=${st.paused}`);
       if (dur > 0 && el > (dur / 1.5) + 180) { log('     video timeout guard'); break; }
       if (st.paused && !st.ended) {
-        try { await evalCard(`(() => { const w=${win}; const p=w.videojs.getPlayers()[Object.keys(w.videojs.getPlayers())[0]]; p.playbackRate(2); p.play(); return 1; })()`); } catch { }
+        try { await evalCard(`(() => { const w=${win}; const p=w.videojs.getPlayers()[Object.keys(w.videojs.getPlayers())[0]]; p.muted(true); p.playbackRate(2); p.play(); return 1; })()`); } catch { }
       }
     }
     await sleep(2000);

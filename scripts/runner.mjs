@@ -214,7 +214,7 @@ async function handleModule(ai, type, label) {
       lastT = st.t;
       if (stall >= 3) {
         log('     video stalled -> nudge');
-        try { await evalCard(`(() => { const w=${win}; const ps=w.videojs.getPlayers(); const p=ps[Object.keys(ps)[0]]; try { p.currentTime(p.currentTime() + 0.5); } catch(e) {} try { p.play(); } catch(e) {} return 1; })()`); } catch { }
+        try { await evalCard(`(() => { const w=${win}; const ps=w.videojs.getPlayers(); const p=ps[Object.keys(ps)[0]]; try { p.currentTime(p.currentTime() + 0.5); } catch(e) {} try { p.playbackRate(2); p.play(); } catch(e) {} return 1; })()`); } catch { }
         stall = 0;
       }
       const dur = st.d || 0;

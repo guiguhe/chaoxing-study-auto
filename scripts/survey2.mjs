@@ -77,6 +77,7 @@ for (const c of courses) {
     if (!data) throw new Error('no chapter data (studentcourse page not loaded?)');
     const d = JSON.parse(data);
     const leaves = d.nodes;
+    if (!leaves.length) throw new Error('no chapter items (page not loaded / DOM changed / login lost?)');
     const sum = leaves.reduce((a, n) => a + n.pending, 0);
     console.log(`${c.name}: done ${d.done}/${d.total} pendingSum ${sum} nodes ${leaves.length}`);
     all.push({ ...c, done: d.done, total: d.total, pendingSum: sum, nodes: d.nodes });

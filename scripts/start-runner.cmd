@@ -33,7 +33,7 @@ if "%NEED%"=="1" (
 )
 
 rem --- 3) 起 keep-visible 守护（防止最小化把视频暂停） ---
-powershell -NoProfile -Command "$c=(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -match 'keep-visible' } | Measure-Object).Count; if ($c -eq 0) { Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','%HERE%keep-visible.ps1' -WindowStyle Hidden; Write-Output 'keep-visible watcher started' } else { Write-Output 'keep-visible watcher already running' }"
+powershell -NoProfile -Command "$c=(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'keep-visible\.ps1' } | Measure-Object).Count; if ($c -eq 0) { Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','%HERE%keep-visible.ps1' -WindowStyle Hidden; Write-Output 'keep-visible watcher started' } else { Write-Output 'keep-visible watcher already running' }"
 
 rem --- 4) 起 continue 守护（已有就不重复起；启动前清掉上次留下的锁） ---
 powershell -NoProfile -Command "$c=(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'continue\.mjs' } | Measure-Object).Count; if ($c -eq 0) { Remove-Item (Join-Path '%WORK%' 'continue.lock'),(Join-Path '%WORK%' 'runner.lock') -ErrorAction SilentlyContinue; Start-Process -FilePath 'node' -ArgumentList '\"%HERE%continue.mjs\"' -WindowStyle Hidden; Write-Output 'continue loop started' } else { Write-Output 'continue loop already running' }"

@@ -1,0 +1,6 @@
+﻿{
+  "_note": "把每门课的 courseid/clazzid/cpi 填进来：学习通「我学的课」里每门课链接形如 .../mooc-ans/visit/stucoursemiddle?courseid=<id>&clazzid=<clazzid>&cpi=<cpi>",
+  "courses": [
+    { "name": "示例课程", "id": "000000000", "clazzid": "000000000", "cpi": "000000000" }
+  ]
+}

@@ -193,14 +193,14 @@ async function handleModule(ai, type, label) {
     let info = null;
     for (let a = 0; a < 15; a++) {
       try {
-        info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); try{p.muted(true);}catch(e){} p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
+        info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); try{p.muted(true);}catch(e){} p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime(),rate:p.playbackRate()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
       } catch (e) { log('     video err ' + e.message); }
       if (info && String(info).includes('"started":true')) break;
       await sleep(2000);
     }
     log('     video start: ' + JSON.stringify(info));
     const t0 = Date.now();
-    let lastT = -1; let stall = 0; let iter = 0;
+    let lastT = -1; let stall = 0; let iter = 0; let allow2x = true;
     while (true) {
       await sleep(10000);
       iter++;
@@ -209,12 +209,13 @@ async function handleModule(ai, type, label) {
         st = JSON.parse(await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; try{p.muted(true);}catch(e){} return JSON.stringify({t:p.currentTime(), d:p.duration(), paused:p.paused(), rate:p.playbackRate(), ended:p.ended()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`));
       } catch (e) { log('     poll err ' + e.message); break; }
       if (st.err) { log('     video error ' + JSON.stringify(st)); break; }
+      if (st.rate !== undefined && st.rate < 1.5) allow2x = false;
       const el = Math.round((Date.now() - t0) / 1000);
       if (lastT >= 0 && Math.abs(st.t - lastT) < 1) stall++; else stall = 0;
       lastT = st.t;
       if (stall >= 3) {
         log('     video stalled -> nudge');
-        try { await evalCard(`(() => { const w=${win}; const ps=w.videojs.getPlayers(); const p=ps[Object.keys(ps)[0]]; try { p.currentTime(p.currentTime() + 0.5); } catch(e) {} try { p.playbackRate(2); p.play(); } catch(e) {} return 1; })()`); } catch { }
+        try { await evalCard(`(() => { const w=${win}; const ps=w.videojs.getPlayers(); const p=ps[Object.keys(ps)[0]]; try { p.currentTime(p.currentTime() + 0.5); } catch(e) {} try { ${allow2x ? 'p.playbackRate(2);' : ''} p.play(); } catch(e) {} return 1; })()`); } catch { }
         stall = 0;
       }
       const dur = st.d || 0;
@@ -223,7 +224,7 @@ async function handleModule(ai, type, label) {
       if (el > 60) log(`     playing ${Math.round(st.t)}/${Math.round(dur || 0)} rate=${st.rate} paused=${st.paused}`);
       if (dur > 0 && el > (dur / 1.5) + 180) { log('     video timeout guard'); break; }
       if (st.paused && !st.ended) {
-        try { await evalCard(`(() => { const w=${win}; const p=w.videojs.getPlayers()[Object.keys(w.videojs.getPlayers())[0]]; p.muted(true); p.playbackRate(2); p.play(); return 1; })()`); } catch { }
+        try { await evalCard(`(() => { const w=${win}; const p=w.videojs.getPlayers()[Object.keys(w.videojs.getPlayers())[0]]; p.muted(true); ${allow2x ? 'p.playbackRate(2);' : ''} p.play(); return 1; })()`); } catch { }
       }
     }
     await sleep(2000);

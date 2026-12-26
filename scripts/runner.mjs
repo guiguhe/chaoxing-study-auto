@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORK = process.env.CX_WORK || path.resolve(HERE, '..', 'work');
 try { (await import('node:fs')).mkdirSync(WORK, { recursive: true }); } catch {}
-// Chaoxing task runner: docs (finishJob) + videos (play at 2x). Quizzes skipped (logged).
+﻿// Chaoxing task runner: docs (finishJob) + videos (play at 2x). Quizzes skipped (logged).
 // Run:  node D:/DSH/cdp/runner.mjs [courseNameFilter]
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -169,7 +169,7 @@ async function handleModule(ai, type, label) {
     } catch (e) { log('     video err ' + e.message); }
     log('     video start: ' + JSON.stringify(info));
     const t0 = Date.now();
-    let last = 0; let iter = 0;
+    let lastT = -1; let stall = 0; let iter = 0;
     while (true) {
       await sleep(10000);
       iter++;
@@ -179,7 +179,13 @@ async function handleModule(ai, type, label) {
       } catch (e) { log('     poll err ' + e.message); break; }
       if (st.err) { log('     video error ' + JSON.stringify(st)); break; }
       const el = Math.round((Date.now() - t0) / 1000);
-      if (st.t - last >= 0) last = st.t;
+      if (lastT >= 0 && Math.abs(st.t - lastT) < 1) stall++; else stall = 0;
+      lastT = st.t;
+      if (stall >= 3) {
+        log('     video stalled -> nudge');
+        try { await evalCard(`(() => { const w=${win}; const ps=w.videojs.getPlayers(); const p=ps[Object.keys(ps)[0]]; try { p.currentTime(p.currentTime() + 0.5); } catch(e) {} try { p.play(); } catch(e) {} return 1; })()`); } catch { }
+        stall = 0;
+      }
       const dur = st.d || 0;
       if (st.ended || (dur > 0 && st.t >= dur - 1)) { log(`     video done t=${Math.round(st.t)}/${Math.round(dur)} elapsed=${fmtTime(el)}`); break; }
       if (dur === 0 && el > 120) { log('     no duration after 120s, skip'); break; }

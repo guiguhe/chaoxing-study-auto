@@ -4,19 +4,17 @@ setlocal EnableDelayedExpansion
 set "HERE=%~dp0"
 set "WORK=%HERE%..\work"
 
-rem --- 1) Edge 必须带 CDP + 反降速参数运行 ---
+rem --- 1) Edge 必须带 CDP + 反降速参数运行（用 PowerShell Start-Process 启动，不能用 cmd start） ---
 powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 2 | Out-Null; exit 0 } catch { exit 1 }"
 if errorlevel 1 (
   echo Edge CDP 未在监听，正在启动 Edge ...
-  set "EDGE=C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-  if not exist "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" set "EDGE=C:\Program Files\Microsoft\Edge\Application\msedge.exe"
-  start "" "!EDGE!" --remote-debugging-port=9222 --remote-allow-origins=* --no-first-run --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --user-data-dir="%LOCALAPPDATA%\Microsoft\Edge\User Data" --profile-directory=Default https://i.chaoxing.com/base
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%start-edge.ps1"
   powershell -NoProfile -Command "for($i=0;$i -lt 30;$i++){ try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 2 | Out-Null; exit 0 } catch { Start-Sleep 1 } }; exit 1"
   if errorlevel 1 (
     echo CDP 仍未就绪：可能有旧 Edge 进程占用同一配置，关闭 Edge 后重试 ...
     taskkill /f /im msedge.exe >nul 2>&1
     ping -n 4 127.0.0.1 >nul
-    start "" "!EDGE!" --remote-debugging-port=9222 --remote-allow-origins=* --no-first-run --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --user-data-dir="%LOCALAPPDATA%\Microsoft\Edge\User Data" --profile-directory=Default https://i.chaoxing.com/base
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%start-edge.ps1"
     powershell -NoProfile -Command "for($i=0;$i -lt 30;$i++){ try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 2 | Out-Null; exit 0 } catch { Start-Sleep 1 } }; exit 1"
     if errorlevel 1 goto :fail
   )

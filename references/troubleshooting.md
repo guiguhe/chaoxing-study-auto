@@ -101,3 +101,10 @@
 | cdp.mjs cookies 报 Network.getAllCookies not found | 改 Storage.getCookies；shot 的 BringToFront 改 Page.bringToFront |
 | 窗口最小化 → 视频暂停 | keep-visible.ps1 每 8 秒把 9222 窗口从最小化恢复并移出屏幕（start-runner.cmd 自动起，stop 自动关） |
 | census 比 survey 旧 / 缺 survey2 | start-runner.cmd 任一缺失就重跑 survey2 + census |
+
+## 11. 重启后 CDP 没起来：cmd 的 start 启动 Edge 不绑调试端口
+
+- 症状：cmd start "" msedge.exe --remote-debugging-port=9222 ... 起的 Edge 命令行里明明有 --remote-debugging-port=9222，进程也活着，但 127.0.0.1:9222 不监听、没有 DevToolsActivePort。
+- 原因：cmd start 走 ShellExecute 的启动路径，Chromium 在这条路径下不会真正启用 DevTools 监听（实测如此）；PowerShell Start-Process（CreateProcess）就正常，1 秒起端口。
+- 修法：scripts/start-edge.ps1 用 Start-Process -FilePath msedge -ArgumentList @(flags...) 启动；start-runner.cmd 改调它，并在 30 秒起不来时 taskkill msedge 再试一次。
+- 启动项 %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\chaoxing-auto.cmd：登录后等 25 秒 → call D:\DSH\cdp\start-runner.cmd（本机路径；技能里换成自己的路径）。

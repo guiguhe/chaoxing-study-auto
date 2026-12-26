@@ -8,12 +8,13 @@ import fs from 'node:fs';
 const PORT = 9222;
 const all = JSON.parse(fs.readFileSync(path.join(WORK,'survey2.json'), 'utf8'));
 const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-const page = list.find(x => x.type === 'page' && /chaoxing/.test(x.url));
+let page = list.find(x => x.type === 'page' && /chaoxing/.test(x.url)) || list.find(x => x.type === 'page');
+if (!page) { console.log('no page target on :9222'); process.exit(2); }
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(r => ws.onopen = r);
 let id = 0; const pending = new Map();
 ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
-const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); setTimeout(() => { if (pending.has(i)) { pending.delete(i); res({ error: { message: 'timeout ' + method } }); } }, 60000); });
 const evalIn = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result && r.result.exceptionDetails) throw new Error('exc'); return r.result && r.result.result ? r.result.result.value : undefined; };
 
 const out = {};

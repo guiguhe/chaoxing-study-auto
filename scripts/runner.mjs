@@ -18,6 +18,18 @@ const PORT = 9222;
 const LOG = path.join(WORK,'runner.log');
 const log = (...a) => { const s = `[${new Date().toISOString().slice(11, 19)}] ` + a.join(' '); fs.appendFileSync(LOG, s + '\n'); console.log(s); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 单实例锁：防止重复启动两个 runner 同时操作
+const LOCK = path.join(WORK,'runner.lock');
+try {
+  const oldPid = Number(fs.readFileSync(LOCK, 'utf8').trim());
+  if (oldPid && oldPid !== process.pid) {
+    let alive = false;
+    try { process.kill(oldPid, 0); alive = true; } catch { }
+    if (alive) { console.log('another runner is alive (pid ' + oldPid + ') -> exit'); process.exit(0); }
+  }
+} catch { }
+fs.writeFileSync(LOCK, String(process.pid));
+process.on('exit', () => { try { if (Number(fs.readFileSync(LOCK, 'utf8').trim()) === process.pid) fs.unlinkSync(LOCK); } catch { } });
 
 class CDP {
   constructor(wsUrl) { this.wsUrl = wsUrl; this.id = 0; this.pending = new Map(); this.events = []; this.ctx = new Map(); }
@@ -30,8 +42,9 @@ class CDP {
       else if (m.method === 'Runtime.executionContextDestroyed') { this.ctx.delete(m.params.executionContextId); }
       else if (m.method === 'Runtime.executionContextsCleared') { this.ctx.clear(); }
     } };
+    this.ws.onclose = () => { this.closed = true; for (const [id, p] of this.pending) { try { p({ error: { message: 'ws closed' } }); } catch {} } this.pending.clear(); };
   }
-  send(method, params = {}) { return new Promise(res => { const id = ++this.id; this.pending.set(id, res); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); res({ error: { message: 'timeout ' + method } }); } }, 60000); }); }
+  send(method, params = {}) { return new Promise(res => { if (this.closed) return res({ error: { message: 'ws closed' } }); const id = ++this.id; this.pending.set(id, res); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); res({ error: { message: 'timeout ' + method } }); } }, 60000); }); }
   async eval(expr) {
     const r = await this.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     if (r.error) throw new Error(JSON.stringify(r.error));
@@ -77,7 +90,16 @@ class CDP {
 
 async function getPageTarget() {
   const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-  return list.find(x => x.type === 'page' && /chaoxing/.test(x.url)) || list.find(x => x.type === 'page');
+  let t = list.find(x => x.type === 'page' && /studentstudy|studentcourse|stucoursemiddle|knowledge\/cards/.test(x.url))
+    || list.find(x => x.type === 'page' && /chaoxing/.test(x.url))
+    || list.find(x => x.type === 'page');
+  if (!t) {
+    const r = await fetch(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('https://i.chaoxing.com/base')}`, { method: 'PUT' });
+    t = await r.json();
+    if (!t || !t.webSocketDebuggerUrl) throw new Error('no page target on :9222 (Edge not started with --remote-debugging-port=9222?)');
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  return t;
 }
 
 const census = JSON.parse(fs.readFileSync(path.join(WORK,'census.json'), 'utf8'));
@@ -98,6 +120,11 @@ async function openCourse(course, kid) {
   // go to middle page -> click 章节 -> studentcourse page -> toOld(kid) -> studentstudy
   const mid = `https://mooc1-1.chaoxing.com/mooc-ans/visit/stucoursemiddle?courseid=${course.id}&clazzid=${course.clazzid}&vc=1&cpi=${course.cpi}&ismooc2=1&v=2`;
   await cdp.navigate(mid);
+  await sleep(1500);
+  try {
+    const href = await cdp.eval('location.href');
+    if (/passport|\/login/i.test(String(href))) throw new Error('LOGIN_LOST ' + String(href).slice(0, 120));
+  } catch (e) { if (String(e.message).startsWith('LOGIN_LOST')) throw e; }
   let src = null;
   for (let i = 0; i < 30; i++) {
     await sleep(1000);
@@ -124,7 +151,7 @@ async function readSidebarPending() {
     document.querySelectorAll('.posCatalog_select').forEach(div => {
       const name = div.querySelector('.posCatalog_name'); if (!name) return;
       const li = div.parentElement; const h = li.querySelector('input.jobUnfinishCount');
-      const m = (name.getAttribute('onclick')||'').match(/getTeacherAjax\\('(\\d+)','(\\d+)','(\\d+)'\\)/);
+      const m = (name.getAttribute('onclick')||'').match(/getTeacherAjax\\(\\s*'(\\d+)'\\s*,\\s*'(\\d+)'\\s*,\\s*'(\\d+)'\\s*\\)/);
       if (m) out[m[3]] = h ? Number(h.value) : 0;
     });
     return JSON.stringify(out);
@@ -164,9 +191,13 @@ async function handleModule(ai, type, label) {
   try { await evalCard(`(() => { try { const w=${win}; w.document.querySelectorAll('video,audio').forEach(m=>{ try{ m.muted = true; }catch(e){} }); if (w.videojs && w.videojs.getPlayers) { const ps=w.videojs.getPlayers(); for (const k in ps) { try { ps[k].muted(true); } catch(e){} } } return 1; } catch(e){ return 0; } })()`); } catch { }
   if (type === 'video') {
     let info = null;
-    try {
-      info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); try{p.muted(true);}catch(e){} p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
-    } catch (e) { log('     video err ' + e.message); }
+    for (let a = 0; a < 15; a++) {
+      try {
+        info = await evalCard(`(() => { try { const w=${win}; const ps=w.videojs.getPlayers(); const k=Object.keys(ps)[0]; const p=ps[k]; if(!p) return JSON.stringify({err:'no player'}); try{p.muted(true);}catch(e){} p.playbackRate(2); p.play(); return JSON.stringify({started:true,dur:p.duration(),t:p.currentTime()}); } catch(e){ return JSON.stringify({err:e.message}); } })()`);
+      } catch (e) { log('     video err ' + e.message); }
+      if (info && String(info).includes('"started":true')) break;
+      await sleep(2000);
+    }
     log('     video start: ' + JSON.stringify(info));
     const t0 = Date.now();
     let lastT = -1; let stall = 0; let iter = 0;
@@ -210,10 +241,13 @@ async function handleCard(course, kid, idx) {
   await sleep(1200);
   // 一个卡（tab）里可能有多个任务点：多个视频/文档 iframe，必须逐个处理
   let atts = null;
-  try {
-    const s = await evalCard(`(() => { try { const sc=document.scrollingElement||document.documentElement; window.scrollTo(0, sc.scrollHeight); } catch(e){} return JSON.stringify([...document.querySelectorAll('.ans-attach-ct')].map((c,i)=>({i, fin:c.classList.contains('ans-job-finished'), src:(c.querySelector('iframe')||{}).src||''}))); })()`);
-    atts = JSON.parse(s || 'null');
-  } catch (e) { log('    attlist err ' + e.message.slice(0, 80)); }
+  for (let a = 0; a < 12 && !(atts && atts.length); a++) {
+    try {
+      const s = await evalCard(`(() => { try { const sc=document.scrollingElement||document.documentElement; window.scrollTo(0, sc.scrollHeight); } catch(e){} return JSON.stringify([...document.querySelectorAll('.ans-attach-ct')].map((c,i)=>({i, fin:c.classList.contains('ans-job-finished'), src:(c.querySelector('iframe')||{}).src||''}))); })()`);
+      atts = JSON.parse(s || 'null');
+    } catch (e) { log('    attlist err ' + e.message.slice(0, 80)); }
+    if (!(atts && atts.length)) await sleep(1000);
+  }
   if (!atts || !atts.length) { log(`    card#${idx} no attachment found`); return; }
   log(`    card#${idx} attachments=${atts.length} (unfinished ${atts.filter(a => !a.fin).length})`);
   for (const att of atts) {

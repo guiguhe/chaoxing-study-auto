@@ -93,7 +93,7 @@ async function main() {
     const v = await (await fetch(`${BASE}/json/version`)).json();
     const cdp = new CDP(v.webSocketDebuggerUrl);
     await cdp.connect();
-    const r = await cdp.send('Network.getAllCookies');
+    const r = await cdp.send('Storage.getCookies');
     for (const c of r.cookies) console.log([c.domain, c.name, c.path, c.expires, c.httpOnly, c.secure, (c.value || '').slice(0, 60)].join(' | '));
     cdp.close();
     return;
@@ -194,7 +194,7 @@ async function main() {
     const t = await pickTarget(sel);
     const cdp = new CDP(t.webSocketDebuggerUrl);
     await cdp.connect();
-    await cdp.send('BringToFront').catch(() => { });
+    await cdp.send('Page.bringToFront').catch(() => { });
     const r = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(out, Buffer.from(r.data, 'base64'));
     console.log('saved', out);

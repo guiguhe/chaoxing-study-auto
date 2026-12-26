@@ -11,7 +11,14 @@ const courses = COURSES_JSON.courses;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function getPage() {
   const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
-  return list.find(x => x.type === 'page' && /chaoxing|mooc/.test(x.url));
+  let p = list.find(x => x.type === 'page' && /chaoxing|mooc/.test(x.url)) || list.find(x => x.type === 'page');
+  if (!p) {
+    const r = await fetch(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('https://i.chaoxing.com/base')}`, { method: 'PUT' });
+    p = await r.json();
+    await sleep(4000);
+  }
+  if (!p || !p.webSocketDebuggerUrl) throw new Error('no page target on :9222 (Edge not started with --remote-debugging-port=9222?)');
+  return p;
 }
 class CDP {
   constructor(wsUrl) { this.wsUrl = wsUrl; this.id = 0; this.pending = new Map(); }
@@ -19,8 +26,9 @@ class CDP {
     this.ws = new WebSocket(this.wsUrl);
     await new Promise((res, rej) => { this.ws.onopen = res; this.ws.onerror = rej; });
     this.ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && this.pending.has(m.id)) { const p = this.pending.get(m.id); this.pending.delete(m.id); p(m); } };
+    this.ws.onclose = () => { this.closed = true; for (const [id, p] of this.pending) { try { p({ error: { message: 'ws closed' } }); } catch {} } this.pending.clear(); };
   }
-  send(method, params = {}) { return new Promise(res => { const id = ++this.id; this.pending.set(id, res); this.ws.send(JSON.stringify({ id, method, params })); }); }
+  send(method, params = {}) { return new Promise(res => { if (this.closed) return res({ error: { message: 'ws closed' } }); const id = ++this.id; this.pending.set(id, res); this.ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); res({ error: { message: 'timeout ' + method } }); } }, 60000); }); }
   async eval(expr) {
     const r = await this.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
     if (r.error) throw new Error(JSON.stringify(r.error));
@@ -66,6 +74,7 @@ for (const c of courses) {
       if (d && d.nodes && d.nodes.length) break;
       await sleep(1000);
     }
+    if (!data) throw new Error('no chapter data (studentcourse page not loaded?)');
     const d = JSON.parse(data);
     const leaves = d.nodes;
     const sum = leaves.reduce((a, n) => a + n.pending, 0);

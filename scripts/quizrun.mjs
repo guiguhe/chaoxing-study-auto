@@ -33,7 +33,7 @@ class CDP {
   }
 }
 
-async function getPage() { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); return l.find(x => x.type === 'page' && /chaoxing/.test(x.url)); }
+async function getPage() { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); let p = l.find(x => x.type === 'page' && /chaoxing/.test(x.url)) || l.find(x => x.type === 'page'); if (!p) { const r = await fetch(`http://127.0.0.1:${PORT}/json/new?${encodeURIComponent('https://i.chaoxing.com/base')}`, { method: 'PUT' }); p = await r.json(); await sleep(4000); } if (!p || !p.webSocketDebuggerUrl) throw new Error('no page target on :9222'); return p; }
 const page = await getPage();
 const cdp = new CDP(page.webSocketDebuggerUrl);
 await cdp.connect();

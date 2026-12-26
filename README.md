@@ -1,4 +1,4 @@
-# chaoxing-study-auto
+﻿# chaoxing-study-auto
 
 **学习通（超星）课程任务点自动完成** —— 一个 [DSH](https://github.com) 技能包（SKILL.md + 脚本）。
 
@@ -64,6 +64,7 @@ scripts/
   continue.mjs               守护循环
   quizshot.mjs / ocr.ps1 / splitocr.ps1 / getfont.mjs   测验题面截图/OCR/字体研究
   start-runner.cmd / stop-runner.cmd
+  keep-visible.ps1          把被最小化的自动化 Edge 窗口恢复并移出屏幕（防止视频被暂停）
 ```
 
 ## 注意事项（详见 references/troubleshooting.md）

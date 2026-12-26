@@ -19,10 +19,6 @@ rem --- 2) 统计文件缺失/过期就先 survey + census ---
 set "NEED=0"
 if not exist "%WORK%\survey2.json" set "NEED=1"
 if not exist "%WORK%\census.json" set "NEED=1"
-if not exist "%WORK%\survey2.json" goto :doinit
-for %%A in ("%WORK%\survey2.json") do set "SURVEY_T=%%~tA"
-if exist "%WORK%\census.json" for %%B in ("%WORK%\census.json") do if "%%~tB" LSS "%SURVEY_T%" set "NEED=1"
-:doinit
 if "%NEED%"=="1" (
   echo [1/2] survey2 ...
   node "%HERE%survey2.mjs"

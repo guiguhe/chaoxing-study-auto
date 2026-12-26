@@ -84,3 +84,20 @@
 
 - 页面跳到 detect.chaoxing.com/api/monitor_temp?...，文案「您的账号于…在一台Edge浏览器设备登入章节页面。多终端登录可能会被判定异常学习…」，随后落到 i.mooc.chaoxing.com/space/index。
 - 含义：同账号在别处（手机 / 另一个浏览器窗口）也在登录学习。处理：重新导航回 studentstudy URL 即可（会话未失效）；别同时在另一终端登着学习通。
+
+## 10. 健壮性加固（2026-12-26 通查）
+
+| 问题（极端/傻瓜场景） | 处理 |
+|---|---|
+| survey 某门课失败（无页面/没登录/超时）→ 该课无 pendingSum → 总 pending 假 0 → continue 误报 ALL TASKS DONE 退出 | continue 校验：数组为空 / 有 fail 项 / 文件不是本轮写的 → 视为无效，60 秒后重试 |
+| survey2.json 丢失/损坏被解析成 [] → 同上 | 同上（fresh mtime 校验） |
+| 轮次卡死在无进展 | 连续 2 轮 pending 不下降 → 记录并退出（最多 50 轮） |
+| 页面关闭/被挪走后 /json/list 为空 → 脚本 TypeError | 所有入口加 getPage 守卫：优先学习通页 → 任意 page → 用 PUT /json/new 新建 i.chaoxing.com/base 标签 |
+| CDP send 无超时、WebSocket 断线 promise 永久挂起 | 全部 send 60s 超时返回 error；ws.onclose 清空 pending 并标记 closed |
+| 双击两次 → 双 runner / 双 continue | 单实例锁 runner.lock / continue.lock（pid 存活检测，退出即删） |
+| 登录丢失 → 每节点空转 30 分钟 | openCourse 打开后检测 location.href 命中 passport/login → 抛 LOGIN_LOST 快速失败 |
+| 视频播放器还没起就 play → 空转一轮 | 启动前等 player 最多 30s；处理前等 .ans-attach-ct 出现最多 12s |
+| 侧栏 onclick 里带空格就匹配不上 | getTeacherAjax 正则加 \s* 容错 |
+| cdp.mjs cookies 报 Network.getAllCookies not found | 改 Storage.getCookies；shot 的 BringToFront 改 Page.bringToFront |
+| 窗口最小化 → 视频暂停 | keep-visible.ps1 每 8 秒把 9222 窗口从最小化恢复并移出屏幕（start-runner.cmd 自动起，stop 自动关） |
+| census 比 survey 旧 / 缺 survey2 | start-runner.cmd 任一缺失就重跑 survey2 + census |
